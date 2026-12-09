@@ -1,6 +1,6 @@
 extends Node2D
 
-const TITLES = ["Устье", "Спящий хор", "Сердце горы", "Глубокий колодец", "Лунная лестница", "Последний звон"]
+const TITLES = ["Устье", "Спящий хор", "Сердце горы", "Глубокий колодец", "Лунная лестница", "Последний звон", "Затопленная штольня", "Осыпь", "Слепой хранитель"]
 # Each ledge records its left edge, surface height and width.
 const LEDGES = [
 	[Vector3i(0,410,200),Vector3i(248,374,140),Vector3i(435,330,125),Vector3i(612,370,115),Vector3i(777,325,183)],
@@ -8,7 +8,13 @@ const LEDGES = [
 	[Vector3i(0,421,134),Vector3i(191,375,95),Vector3i(345,316,96),Vector3i(499,367,83),Vector3i(635,310,78),Vector3i(765,258,68),Vector3i(864,309,96)],
 	[Vector3i(0,272,150), Vector3i(215,319,95), Vector3i(363,375,96), Vector3i(519,426,96), Vector3i(677,268,110), Vector3i(846,218,114)],
 	[Vector3i(0,449,134), Vector3i(182,393,95), Vector3i(330,339,83), Vector3i(462,286,95), Vector3i(608,231,83), Vector3i(745,280,72), Vector3i(864,225,96)],
-	[Vector3i(0,363,134), Vector3i(182,303,95), Vector3i(328,355,83), Vector3i(461,409,83), Vector3i(600,347,78), Vector3i(733,290,78), Vector3i(864,348,96)]
+	[Vector3i(0,363,134), Vector3i(182,303,95), Vector3i(328,355,83), Vector3i(461,409,83), Vector3i(600,347,78), Vector3i(733,290,78), Vector3i(864,348,96)],
+	[Vector3i(0,265,70),Vector3i(85,309,63),Vector3i(165,353,63),
+		Vector3i(245,397,90),Vector3i(355,329,76),Vector3i(451,261,78),
+		Vector3i(545,305,62),Vector3i(622,349,62),Vector3i(701,393,82),
+		Vector3i(803,325,58),Vector3i(880,257,80)],
+	[Vector3i(0,390,134),Vector3i(191,353,78),Vector3i(323,318,83),Vector3i(463,365,78),Vector3i(601,325,83),Vector3i(741,279,78),Vector3i(877,325,83)],
+	[Vector3i(0,410,200),Vector3i(200,410,200),Vector3i(400,410,200),Vector3i(600,410,200),Vector3i(800,410,160)]
 ]
 const MINT = Color("#83f9dd")
 const GOLD = Color("#ffcf7d")
@@ -18,16 +24,78 @@ const SPANS = [Vector3i(200,410,48), Vector3i(550,302,110), Vector3i(765,258,68)
 const ROOSTS = [
 	[], [Vector2(485,186)], [Vector2(485,186),Vector2(742,150)],
 	[Vector2(404,187),Vector2(728,215)], [Vector2(397,160),Vector2(832,68)],
-	[Vector2(291,154),Vector2(565,212),Vector2(819,146)]
+	[Vector2(291,154),Vector2(565,212),Vector2(819,146)],
+	[Vector2(470,160)], [Vector2(720,170)], []
 ]
 const WELL := 3
 const MOON := 4
 const BELFRY := 5
+const TIDE := 6
+const SCREE := 7
+const ARENA := 8
+enum BossState { TRACK, WARN, DASH, OPEN, DEFEATED }
+const BOSS_HEALTH := [3,5,7]
+var tide_time := 0.0
+const TIDE_PERIOD := 3.2
+const SUBMERSION_LIMIT := 0.5
+var submerged_for := 0.0
+var crumbling := {}
+var guardian := Vector2.ZERO
+var guardian_target := Vector2.ZERO
+var boss_state := BossState.TRACK
+var boss_time := 0.0
+var boss_hp := 0
+
+func waterline() -> float:
+	return 402.0+86.0*cos(TAU*tide_time/TIDE_PERIOD)
+
+func update_new_level(dt: float):
+	match level:
+		TIDE:
+			tide_time += dt
+			submerged_for = submerged_for+dt if hero.y-18 >= waterline() else 0.0
+			if submerged_for+0.00001 >= SUBMERSION_LIMIT: lose("Ты не успел вынырнуть.")
+		SCREE:
+			for slab in crumbling:
+				crumbling[slab] = maxf(0,crumbling[slab]-dt)
+			for i in [1,3,5]:
+				var slab: Vector3i = LEDGES[level][i]
+				if grounded and hero.y==slab.y and hero.x>=slab.x-6 and hero.x<=slab.x+slab.z+6 and not crumbling.has(slab):
+					crumbling[slab] = 0.72
+		ARENA:
+			update_boss(dt)
+
+func update_boss(dt: float):
+	var body := hero-Vector2(0,18)
+	boss_time -= dt
+	match boss_state:
+		BossState.TRACK:
+			var perch := Vector2(clampf(body.x+140 if guardian.x>body.x else body.x-140,30,930),body.y-72)
+			guardian = guardian.move_toward(perch,dt*180)
+			if boss_time<=0:
+				guardian_target = Vector2(clampf(body.x+signf(body.x-guardian.x)*75,12,948),body.y)
+				boss_state = BossState.WARN
+				boss_time = 0.78 if difficulty==Difficulty.EASY else 0.55
+				tone(120)
+		BossState.WARN:
+			if boss_time<=0: boss_state = BossState.DASH
+		BossState.DASH:
+			guardian = guardian.move_toward(guardian_target,dt*(560 if difficulty==Difficulty.HARD else 440))
+			if guardian.distance_to(body)<27:
+				lose("Слепой хранитель настиг тебя.",true)
+			elif guardian==guardian_target:
+				boss_time = 2.8 if difficulty==Difficulty.EASY else 2.15
+				boss_state = BossState.OPEN
+		BossState.OPEN:
+			if boss_time<=0:
+				boss_state = BossState.TRACK
+				boss_time = 0.95
+
 const BELLS := [Vector2(230,274), Vector2(503,380), Vector2(772,261)]
 enum Difficulty { EASY, NORMAL, HARD }
 const RULES = ["Без хранителей. Возрождение на текущем уровне.",
-	"Обычные хранители. Контрольные точки: 1, 3 и 5.",
-	"Три быстрых хранителя со второго уровня. Одна жизнь."]
+	"Обычные хранители. Контрольные точки: через уровень.",
+	"Быстрые хранители. Одна жизнь."]
 const PHASE_NAMES = ["Серебро","Янтарь","Аметист"]
 const PHASE_COLORS = [Color("#bfd7ff"), GOLD, Color("#de9dff")]
 var difficulty := Difficulty.NORMAL
@@ -113,6 +181,16 @@ func moon_solid(index: int) -> bool:
 
 func mission_echo():
 	match level:
+		SCREE:
+			for slab in crumbling.keys():
+				if origin.distance_to(Vector2(slab.x+slab.z*0.5,slab.y)) < 390:
+					crumbling.erase(slab)
+		ARENA:
+			if boss_state==BossState.OPEN and decoy and origin.distance_to(guardian)<32:
+				boss_hp -= 1
+				tone(195)
+				boss_state = BossState.DEFEATED if boss_hp==0 else BossState.TRACK
+				boss_time = 0.95
 		WELL:
 			if hero.x >= 510 and hero.x <= 625 and hero.y > 235:
 				velocity.y = -715
@@ -249,6 +327,14 @@ func tone(frequency: float):
 
 func start(index: int):
 	level = index
+	tide_time = 0
+	submerged_for = 0.0
+	crumbling.clear()
+	guardian = Vector2(345,282)
+	guardian_target = guardian
+	boss_hp = BOSS_HEALTH[difficulty]
+	boss_state = BossState.TRACK
+	boss_time = 1.4
 	roll_puzzle(level)
 	recent_notes.clear()
 	phase_step = 0
@@ -267,12 +353,13 @@ func start(index: int):
 	grace = 0.1
 	jump_buffer = 0
 	crystals.clear()
-	for i in range(1,LEDGES[level].size()-1,2):
+	var gem_ledges := [3,8] if level == TIDE else range(1,LEDGES[level].size()-1,2)
+	for i in gem_ledges:
 		var p: Vector3i = LEDGES[level][i]
 		crystals.append(Vector2(p.x+p.z*0.5,p.y-22))
-	if level == BELFRY: crystals.clear()
+	if level in [BELFRY,ARENA]: crystals.clear()
 	roosts.clear()
-	if difficulty != Difficulty.EASY:
+	if difficulty != Difficulty.EASY and level != ARENA:
 		for roost in ROOSTS[level]:
 			roosts.append(roost)
 		if difficulty == Difficulty.HARD and level > 0:
@@ -322,9 +409,10 @@ func send_echo(is_decoy: bool, cursor: Vector2):
 	wave = 0
 	tone(485 if decoy else 330)
 	mission_echo()
-	var span: Vector3i = SPANS[level]
-	if level < WELL and origin.distance_to(Vector2(span.x+span.z*0.5,span.y)) < 350:
-		span_left = SPAN_SECONDS
+	if level < WELL:
+		var span: Vector3i = SPANS[level]
+		if origin.distance_to(Vector2(span.x+span.z*0.5,span.y)) < 350:
+			span_left = SPAN_SECONDS
 	if level == 0 and lesson == Lesson.ECHO:
 		lesson = Lesson.JUMP
 	if level == BELFRY and ring_time > 0:
@@ -340,6 +428,9 @@ func send_echo(is_decoy: bool, cursor: Vector2):
 func surfaces() -> Array:
 	var result: Array = LEDGES[level].duplicate()
 	if level >= WELL:
+		if level == SCREE:
+			for slab in crumbling:
+				if crumbling[slab]<=0: result.erase(slab)
 		if level == MOON:
 			for i in result.size():
 				if not moon_solid(i): result[i] = null
@@ -352,6 +443,7 @@ func surfaces() -> Array:
 	return result
 
 func gate_open() -> bool:
+	if level == ARENA: return boss_state==BossState.DEFEATED
 	return crystals.is_empty() and (level != BELFRY or played == score.size())
 
 func exit_point() -> Vector2:
@@ -365,6 +457,8 @@ func _physics_process(dt: float):
 		shade_left = maxf(0,shade_left-dt)
 		if shade_left == 0: mode = "lost"
 		return
+	if mode != "play": return
+	update_new_level(dt)
 	if mode != "play": return
 	span_left = maxf(0,span_left-dt)
 	wave += dt
@@ -496,7 +590,7 @@ func _draw():
 		draw_menu()
 		return
 	var accent: Color = CAVE_TINTS[cave_palette]
-	draw_texture(BACKDROPS[level],Vector2(-canopy_offset-hero.x*0.042,0),accent)
+	draw_texture(BACKDROPS[level if level<TIDE else [3,1,2][level-TIDE]],Vector2(-canopy_offset-hero.x*0.042,0),accent)
 	for root_point in formations:
 		var x := fposmod(root_point.x+level*151-hero.x*0.064,1080)-60
 		var tip := Vector2(x+8,root_point.y)
@@ -509,7 +603,9 @@ func _draw():
 		var p: Vector3i = LEDGES[level][i]
 		if level < WELL and p == SPANS[level]: continue
 		if level == MOON and not moon_solid(i): continue
-		var rock: Texture2D = ROCKS[p.z]
+		if level == SCREE and crumbling.get(p,1.0)<=0: continue
+		var rock: Texture2D = ROCKS.get(p.z,ROCKS[150])
+		var ratio := float(rock.get_width())/p.z
 		for offset in range(0,p.z,4):
 			var width := mini(4,p.z-offset)
 			var surface := Vector2(p.x+offset+width*0.5,p.y)
@@ -518,7 +614,7 @@ func _draw():
 			var strength := maxf(foot_light,echo_light)
 			if strength <= 0: continue
 			var tile := Vector2(width,rock.get_height())
-			draw_texture_rect_region(rock,Rect2(Vector2(p.x+offset,p.y-17),tile),Rect2(Vector2(offset,0),tile),Color(1,1,1,strength))
+			draw_texture_rect_region(rock,Rect2(Vector2(p.x+offset,p.y-17),tile),Rect2(offset*ratio,0,width*ratio,tile.y),Color(1,1,1,strength))
 
 	if level < WELL: draw_span()
 	else: draw_mission()
@@ -547,7 +643,9 @@ func _draw():
 	if Input.is_physical_key_pressed(KEY_S): draw_decoy_aim()
 	draw_danger()
 	label(Vector2(30,37),"%d/%d   %s" % [level+1,TITLES.size(),TITLES[level]],20,MINT)
-	if level == BELFRY:
+	if level == ARENA:
+		label(Vector2(710,37),"Хранитель   %d / %d" % [boss_hp,BOSS_HEALTH[difficulty]],17,GOLD)
+	elif level == BELFRY:
 		label(Vector2(710,37),"Ноты   %d / %d" % [played,score.size()],17,GOLD)
 	else: label(Vector2(710,37),"Кристаллов осталось   %d" % crystals.size(),17,GOLD)
 
@@ -566,6 +664,31 @@ func _draw():
 
 func draw_mission():
 	match level:
+		TIDE:
+			var y := waterline()
+			draw_rect(Rect2(0,y,960,540-y),Color(.10,.33,.46,.59))
+			draw_line(Vector2(0,y),Vector2(960,y),Color("#5bb2bd"),2,true)
+			if submerged_for > 0:
+				label(Vector2(403,38),"ВЫПРЫГИВАЙ",17,CORAL)
+			label(Vector2(30,505),"Два спуска по три ступени. В отлив бери кристалл на дне и прыгай наверх.",18,MINT)
+		SCREE:
+			for slab in crumbling:
+				var solid: bool = crumbling[slab]>0
+				draw_dashed_line(Vector2(slab.x,slab.y),Vector2(slab.x+slab.z,slab.y),
+					CORAL if solid else Color("#617275"),2,8)
+			label(Vector2(30,505),"Уступы осыпаются под ногами. Прыгай сразу. E восстанавливает ближайшие.",18,MINT)
+		ARENA:
+			var hint := "Красная линия покажет выпад. Уйди с её пути."
+			if boss_state in [BossState.WARN,BossState.DASH]:
+				draw_dashed_line(guardian,guardian_target,Color(CORAL,0.8),2,8)
+			if boss_state==BossState.OPEN:
+				draw_arc(guardian,28,0,TAU,36,MINT,2,true)
+				hint = "Хранитель оглушён. Наведи курсор на бирюзовое кольцо и тапни!"
+			if boss_state!=BossState.DEFEATED:
+				sprite(WARDEN,guardian+Vector2(0,35),5,Color.WHITE if boss_state==BossState.OPEN else Color("#cbadaf"))
+			else:
+				hint = "Хранитель повержен. Выход справа."
+			label(Vector2(30,505),hint,18,MINT)
 		WELL:
 			for i in 40:
 				var x := 518+fmod(i*37.7,100)
@@ -639,14 +762,14 @@ const LOSS_TITLES = ["Споры осели", "Хор умолк", "Разлом
 func draw_loss():
 	var art_right: bool = level in [1,3]
 	var x := 66 if art_right else 475
-	if level == BELFRY:
+	if level == BELFRY or level >= TIDE:
 		draw_fallen_bell()
 	else:
 		draw_rect(Rect2(0,0,960,540),LOSS_BACK[level])
 		draw_texture(LOSS_ART[level],Vector2(520 if art_right else 0,0))
-	var ink: Color = LOSS_INK[level]
+	var ink: Color = LOSS_INK[mini(level,BELFRY)]
 	label(Vector2(x,166),TITLES[level].to_upper(),17,ink)
-	label(Vector2(x-3,243),LOSS_TITLES[level],57,ink.lightened(0.65))
+	label(Vector2(x-3,243),(LOSS_TITLES[level] if level<TIDE else ["Прилив","Осыпавшийся путь","Гул затих"][level-TIDE]),57,ink.lightened(0.65))
 	label(Vector2(x,289),reason,20,Color("#d3ced5"))
 	var retry_text := "Enter   /   С уровня %d" % (retry_level()+1)
 	if difficulty == Difficulty.HARD: retry_text = "Enter   /   Новый забег"
@@ -660,13 +783,13 @@ func draw_victory():
 		draw_rect(Rect2(0,i*15,960,15),Color("#314759").lerp(Color("#ddaa80"),i/35.0))
 	draw_circle(Vector2(715,269),52,Color("#ffe3ad"))
 	draw_colored_polygon(PackedVector2Array([Vector2(0,358),Vector2(180,274),Vector2(340,345),Vector2(565,258),Vector2(705,312),Vector2(829,279),Vector2(960,321),Vector2(960,540),Vector2(0,540)]),Color("#566071"))
-	for i in 6:
-		var base := Vector2(95+i*149,388-12*sin(i))
+	for i in TITLES.size():
+		var base := Vector2(63+i*104,388-12*sin(i))
 		sprite(BEACON,base,2,Color("#ffdfa6"))
 		draw_circle(base-Vector2(0,37),2.5,Color("#ffe9a7"))
 	draw_colored_polygon(PackedVector2Array([Vector2(0,421),Vector2(190,403),Vector2(375,424),Vector2(601,411),Vector2(778,386),Vector2(960,402),Vector2(960,540),Vector2(0,540)]),Color("#273846"))
 	sprite(SCOUT,Vector2(785,388),3,Color.WHITE)
-	label(Vector2(62,105),"ШЕСТЬ МАЯКОВ ЗАЖЖЕНЫ",16,Color("#ffdfab"))
+	label(Vector2(62,105),"ВЫХОД ИЗ ГОРЫ ОТКРЫТ",16,Color("#ffdfab"))
 	label(Vector2(56,195),"Рассвет",78,Color("#fff3d7"))
 	label(Vector2(62,236),"Ты нашёл выход из горы.",22,Color.WHITE)
 	label(Vector2(62,478),"Enter   /   Пройти снова       Esc   /   В меню",19,Color("#ffe6be"))
