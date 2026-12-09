@@ -10,8 +10,10 @@ config_version=5
 
 [application]
 
-config/name="ECHO"
+config/name="ECHO 2"
 run/main_scene="res://Cavern.tscn"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Godot/app_userdata/ECHO"
 config/features=PackedStringArray("4.7")
 
 [display]

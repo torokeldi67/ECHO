@@ -34,6 +34,40 @@ var difficulty := Difficulty.NORMAL
 var score := [1,0,2]
 var phase_order := [0,1,2]
 var phase_step := 0
+var ledge_notes := [0,1,2]
+var bell_notes := [0,1,2]
+var recent_notes: Array = []
+var puzzle_history := ConfigFile.new()
+const HISTORY_PATH := "user://puzzles.cfg"
+
+func physical_route(layout: Array, sequence: Array) -> Array:
+	var route := []
+	for note in sequence: route.append(layout.find(note))
+	return route
+
+func roll_puzzle(room: int):
+	if room != MOON and room != BELFRY: return
+	var section := "moon" if room == MOON else "bells"
+	var layout: Array = puzzle_history.get_value(section,"layout",[0,1,2]).duplicate()
+	var previous: Array = puzzle_history.get_value(section,"sequence",[0,1,2])
+	var last_route := physical_route(layout,previous)
+	shuffle_new(layout)
+	var sequence: Array
+	while true:
+		sequence = [0,1,2]
+		if room == BELFRY: sequence.append(randi_range(0,2))
+		sequence.shuffle()
+		if sequence != previous and physical_route(layout,sequence) != last_route: break
+	if room == MOON:
+		ledge_notes = layout
+		phase_order = sequence
+	else:
+		bell_notes = layout
+		score = sequence
+	puzzle_history.set_value(section,"layout",layout)
+	puzzle_history.set_value(section,"sequence",sequence)
+	puzzle_history.save(HISTORY_PATH)
+
 
 func shuffle_new(order: Array):
 	var previous := order.duplicate()
@@ -54,8 +88,6 @@ func dress_run():
 
 func new_run():
 	dress_run()
-	shuffle_new(phase_order)
-	shuffle_new(score)
 	lesson = Lesson.ECHO
 	start(0)
 
@@ -77,7 +109,7 @@ var ring_time := 0.0
 var gust := 0.0
 
 func moon_solid(index: int) -> bool:
-	return index % 2 == 0 or (index >> 1) == phase_order[phase_step]
+	return index % 2 == 0 or ledge_notes[index >> 1] == phase_order[phase_step]
 
 func mission_echo():
 	match level:
@@ -96,10 +128,13 @@ func mission_echo():
 				if origin.distance_to(BELLS[i]) > 100: continue
 				ringing = i
 				ring_time = 0.9
+				var note: int = bell_notes[i]
 				if played < score.size():
-					if i == score[played]: played += 1
-					else: played = 1 if i == score[0] else 0
-				tone(NOTES[i])
+					recent_notes.append(note)
+					while recent_notes != score.slice(0,recent_notes.size()):
+						recent_notes.pop_front()
+					played = recent_notes.size()
+				tone(NOTES[note])
 				break
 
 const SPAN_SECONDS := 3.2
@@ -186,6 +221,7 @@ var reason := ""
 var speaker := AudioStreamPlayer.new()
 
 func _ready():
+	if FileAccess.file_exists(HISTORY_PATH): puzzle_history.load(HISTORY_PATH)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(speaker)
 	add_child(warning_voice)
@@ -213,6 +249,8 @@ func tone(frequency: float):
 
 func start(index: int):
 	level = index
+	roll_puzzle(level)
+	recent_notes.clear()
 	phase_step = 0
 	played = 0
 	ringing = -1
@@ -510,7 +548,7 @@ func _draw():
 	draw_danger()
 	label(Vector2(30,37),"%d/%d   %s" % [level+1,TITLES.size(),TITLES[level]],20,MINT)
 	if level == BELFRY:
-		label(Vector2(710,37),"Ноты   %d / 3" % played,17,GOLD)
+		label(Vector2(710,37),"Ноты   %d / %d" % [played,score.size()],17,GOLD)
 	else: label(Vector2(710,37),"Кристаллов осталось   %d" % crystals.size(),17,GOLD)
 
 	if span_left > 0:
@@ -538,7 +576,7 @@ func draw_mission():
 			for i in [1,3,5]:
 				var p: Vector3i = LEDGES[level][i]
 				var active := moon_solid(i)
-				var phase_id: int = i >> 1
+				var phase_id: int = ledge_notes[i >> 1]
 				var hue: Color = PHASE_COLORS[phase_id]
 				draw_dashed_line(Vector2(p.x,p.y),Vector2(p.x+p.z,p.y),Color(hue,0.85 if active else 0.25),2,5)
 				var mark := Vector2(p.x+p.z*0.5,p.y+12)
@@ -553,9 +591,11 @@ func draw_mission():
 				draw_colored_polygon(PackedVector2Array([Vector2(-2,0),Vector2(-7,4),Vector2(-9,17),Vector2(-13,21),Vector2(13,21),Vector2(9,17),Vector2(7,4),Vector2(2,0)]),Color("#c09c72"))
 				draw_circle(Vector2(0,22),3,GOLD)
 				draw_set_transform(Vector2.ZERO)
-				label(b+Vector2(-9,-20),BELL_NAMES[i],15,GOLD)
-			var hint := "Мелодия  %s → %s → %s. Нажимай E возле колокола. Тап — звук под курсором." % [BELL_NAMES[score[0]],BELL_NAMES[score[1]],BELL_NAMES[score[2]]]
-			if played == 3: hint = "Маяк услышал мелодию. Возвращайся к свету справа."
+				label(b+Vector2(-9,-20),BELL_NAMES[bell_notes[i]],15,GOLD)
+			var symbols := PackedStringArray()
+			for note in score: symbols.append(BELL_NAMES[note])
+			var hint := "Мелодия   %s     •     E у колокола или тап по цели" % " → ".join(symbols)
+			if played == score.size(): hint = "Маяк услышал мелодию. Возвращайся к свету справа."
 			label(Vector2(30,505),hint,17,MINT)
 
 func draw_span():
