@@ -543,7 +543,6 @@ func sprite(texture: Texture2D, feet: Vector2, scale_factor: int, tint: Color):
 	var corner := (feet-Vector2(size_px.x/2,size_px.y)).round()
 	draw_texture_rect(texture,Rect2(corner,size_px),false,tint)
 
-const BACKDROPS = [preload("res://Scenery/Deep0.svg"), preload("res://Scenery/Deep1.svg"), preload("res://Scenery/Deep2.svg"), preload("res://Scenery/Deep3.svg"), preload("res://Scenery/Deep4.svg"), preload("res://Scenery/Deep5.svg")]
 const ROCKS = {
 	78: preload("res://Scenery/Ledge78.svg"),
 	200: preload("res://Scenery/Ledge200.svg"),
@@ -563,6 +562,25 @@ const ROCKS = {
 }
 
 const CAPTURE_FACE = preload("res://Scenery/HushMask.svg")
+
+const VISTAS := [
+	preload("res://Scenery/ChoirVista.svg"),
+	preload("res://Scenery/HeartVista.svg"),
+	preload("res://Scenery/ShaftVista.svg"),
+	preload("res://Scenery/MoonVista.svg"),
+	preload("res://Scenery/BelfryVista.svg"),
+	preload("res://Scenery/FloodVista.svg"),
+	preload("res://Scenery/FallVista.svg"),
+	preload("res://Scenery/ArenaVista.svg"),
+]
+
+func draw_station_background():
+	draw_rect(Rect2(0,0,960,540),Color.BLACK)
+	if level==0: return
+	var glow := 0.68+0.32*(1.0-smoothstep(0.1,0.95,wave))
+	var tint: Color = Color.WHITE.lerp(CAVE_TINTS[cave_palette],0.22)*glow
+	tint.a = 1
+	draw_texture(VISTAS[level-1],Vector2(-canopy_offset-hero.x*0.045,0),tint)
 
 func _draw():
 	if mode == "caught":
@@ -589,14 +607,7 @@ func _draw():
 	if mode != "play":
 		draw_menu()
 		return
-	var accent: Color = CAVE_TINTS[cave_palette]
-	draw_texture(BACKDROPS[level if level<TIDE else [3,1,2][level-TIDE]],Vector2(-canopy_offset-hero.x*0.042,0),accent)
-	for root_point in formations:
-		var x := fposmod(root_point.x+level*151-hero.x*0.064,1080)-60
-		var tip := Vector2(x+8,root_point.y)
-		draw_polyline(PackedVector2Array([Vector2(x,0),Vector2(x-3,tip.y*0.64),tip]),Color(accent,0.17),1.2,true)
-		draw_colored_polygon(PackedVector2Array([tip-Vector2(3,6),tip-Vector2(0,11),tip+Vector2(3,-6),tip]),Color(accent,0.38))
-		draw_circle(tip+Vector2(4*sin(elapsed+root_point.y),12),1.4,Color(accent,0.36))
+	draw_station_background()
 	var light := 1.0-smoothstep(0.70,1.0,wave)
 	var radius := minf(520,wave*1850) if wave < 1.0 else -1.0
 	for i in LEDGES[level].size():
@@ -801,21 +812,22 @@ func draw_menu():
 	if mode == "won":
 		draw_victory()
 		return
-	draw_rect(Rect2(0,0,960,540),Color("#151423"))
-	for i in 28:
-		var x := float(i*38)
-		var length := 25+90*absf(sin(i*1.8))
-		draw_colored_polygon(PackedVector2Array([Vector2(x-47,0),Vector2(x+31,0),Vector2(x+7,length*0.46),Vector2(x-2,length)]),Color("#243040"))
-	for i in 70:
-		var mote := Vector2(fmod(53+i*137.6,960),fmod(i*i*13.7+elapsed*3,540))
-		draw_circle(mote,1.1,Color("#4f656e"))
-	sprite(BEACON,Vector2(750,344),12,Color("#aea1bd"))
-	sprite(SCOUT,Vector2(708,350),5,Color.WHITE)
-	sprite(SHARD,Vector2(803,274+round(3*sin(elapsed*2))),4,Color.WHITE)
+	draw_rect(Rect2(0,0,960,540),Color("#111b1c"))
+	for i in 30:
+		draw_line(Vector2(i*34,0),Vector2(i*34,540),Color("#1b2929"))
+	for i in 16:
+		draw_line(Vector2(0,i*34),Vector2(960,i*34),Color("#1b2929"))
+	var hub := Vector2(742,233)
+	for r in [58,90,121]:
+		draw_arc(hub,r,0,TAU,96,Color("#38524b"),1.5,true)
+	var sweep := Vector2.from_angle(elapsed*0.9)
+	draw_line(hub,hub+sweep*121,Color("#81b6a0"),2,true)
+	sprite(SCOUT,hub+Vector2(0,44),5,Color.WHITE)
+	label(hub+Vector2(-87,152),"ЭХОЗОНД   /   01",17,GOLD)
 	var title := "E C H O"
 	var caption := "Нажми E в темноте. Запомни путь, пока видно."
-	var prompt := "ENTER   /   Начать спуск"
-	label(Vector2(60,135),"ПОДЗЕМНАЯ ЭКСПЕДИЦИЯ",16,MINT)
+	var prompt := "ENTER   /   Запустить зонд"
+	label(Vector2(60,135),"СЛУЖБА АКУСТИЧЕСКОЙ РАЗВЕДКИ",16,MINT)
 	label(Vector2(56,230),title,78,Color.WHITE)
 	label(Vector2(60,282),caption,20,Color.LIGHT_GRAY)
 	if mode == "menu":
@@ -825,7 +837,7 @@ func draw_menu():
 			label(point,names[i],19,GOLD if difficulty==i else Color.SLATE_GRAY)
 			if difficulty==i: draw_line(point+Vector2(0,6),point+Vector2(122,6),GOLD,2)
 		label(Vector2(60,347),RULES[difficulty],16,MINT)
-	draw_rect(Rect2(60,360,330,54),Color("#34304b"))
+	draw_rect(Rect2(60,360,330,54),Color("#34413c"))
 	draw_rect(Rect2(60,360,4,54),GOLD)
 	label(Vector2(78,394),prompt,20,GOLD)
 	label(Vector2(60,466),"A D   шаг     •     W / пробел   прыжок     •     S   тихий ход     •     E   эхо     •     Тап   приманка",15,MINT)
